@@ -382,6 +382,118 @@ class PDFProcessor {
     }
   }
 
+  /**
+   * Apply combined page operations (reorder, per-page rotation, and deletion/extraction)
+   * in a single pass.
+   * @param {string|Buffer} input
+   * @param {Array<{ index: number, rotation?: number }>} pageSpecs - Ordered list of pages to keep
+   */
+  static async transformPagesToBytes(input, pageSpecs) {
+    try {
+      const pdfBytes = await this._readBytes(input);
+      const srcPdf = await PDFDocument.load(pdfBytes);
+      const newPdf = await PDFDocument.create();
+      const pageCount = srcPdf.getPageCount();
+
+      const validSpecs = pageSpecs.filter(
+        s => typeof s.index === 'number' && s.index >= 0 && s.index < pageCount
+      );
+      if (validSpecs.length === 0) {
+        throw new Error('At least one page must remain in the document');
+      }
+
+      const copiedPages = await newPdf.copyPages(srcPdf, validSpecs.map(s => s.index));
+      copiedPages.forEach((page, idx) => {
+        const delta = Number(validSpecs[idx].rotation) || 0;
+        if (delta !== 0) {
+          const current = page.getRotation().angle || 0;
+          const next = ((current + delta) % 360 + 360) % 360;
+          page.setRotation(degrees(next));
+        }
+        newPdf.addPage(page);
+      });
+
+      return await newPdf.save({ useObjectStreams: true });
+    } catch (error) {
+      throw new Error(`Failed to transform pages: ${error.message}`);
+    }
+  }
+
+  /**
+   * Split PDF directly into an array of { name, data } buffers (for instant ZIP download)
+   */
+  static async splitPDFToBuffers(input, options = {}) {
+    try {
+      const pdfBytes = await this._readBytes(input);
+      const pdf = await PDFDocument.load(pdfBytes);
+      const totalPages = pdf.getPageCount();
+      const splitMode = options.splitMode || 'single';
+      const pagesPerFile = Math.max(1, parseInt(options.pagesPerFile, 10) || 1);
+      const pageRange = options.pageRange || `1-${totalPages}`;
+      const outputs = [];
+
+      if (splitMode === 'single') {
+        for (let i = 0; i < totalPages; i++) {
+          const newPdf = await PDFDocument.create();
+          const [page] = await newPdf.copyPages(pdf, [i]);
+          newPdf.addPage(page);
+          outputs.push({
+            name: `page_${String(i + 1).padStart(3, '0')}.pdf`,
+            data: await newPdf.save({ useObjectStreams: true })
+          });
+        }
+      } else if (splitMode === 'multi') {
+        let fileIndex = 1;
+        for (let i = 0; i < totalPages; i += pagesPerFile) {
+          const newPdf = await PDFDocument.create();
+          const indices = [];
+          for (let j = 0; j < pagesPerFile && i + j < totalPages; j++) {
+            indices.push(i + j);
+          }
+          const pages = await newPdf.copyPages(pdf, indices);
+          pages.forEach(p => newPdf.addPage(p));
+          outputs.push({
+            name: `part_${String(fileIndex).padStart(2, '0')}_pages_${i + 1}-${i + indices.length}.pdf`,
+            data: await newPdf.save({ useObjectStreams: true })
+          });
+          fileIndex++;
+        }
+      } else if (splitMode === 'range') {
+        const selectedSet = new Set();
+        for (const part of pageRange.split(',').map(s => s.trim()).filter(Boolean)) {
+          if (part.includes('-')) {
+            const [s, e] = part.split('-').map(n => parseInt(n.trim(), 10));
+            if (!Number.isNaN(s) && !Number.isNaN(e)) {
+              for (let p = Math.max(1, s); p <= Math.min(totalPages, e); p++) {
+                selectedSet.add(p);
+              }
+            }
+          } else {
+            const p = parseInt(part, 10);
+            if (!Number.isNaN(p) && p >= 1 && p <= totalPages) {
+              selectedSet.add(p);
+            }
+          }
+        }
+        const selected = Array.from(selectedSet).sort((a, b) => a - b);
+        if (selected.length === 0) {
+          throw new Error('No valid pages found in the specified range');
+        }
+        const newPdf = await PDFDocument.create();
+        const pages = await newPdf.copyPages(pdf, selected.map(p => p - 1));
+        pages.forEach(p => newPdf.addPage(p));
+        outputs.push({
+          name: `range_${selected[0]}_${selected[selected.length - 1]}.pdf`,
+          data: await newPdf.save({ useObjectStreams: true })
+        });
+      }
+
+      return outputs;
+    } catch (error) {
+      throw new Error(`Failed to split PDF: ${error.message}`);
+    }
+  }
+
   // In-memory versions that return bytes instead of writing to disk
   
   static async extractPagesToBytes(input, pageIndices) {

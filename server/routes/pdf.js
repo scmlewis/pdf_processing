@@ -8,6 +8,7 @@ const path = require('path');
 const fsSync = require('fs');
 const fs = fsSync.promises;
 const PDFProcessor = require('../pdfProcessor');
+const { createZipBuffer } = require('../utils/zipBuilder');
 
 const router = express.Router();
 const UPLOADS_DIR = path.join(__dirname, '../uploads');
@@ -527,6 +528,63 @@ router.post('/convert-markdown', upload.single('file'), handleMulterError, async
   } catch (error) {
     console.error('Convert to markdown error:', error);
     res.status(500).json({ error: error.message || 'Failed to convert PDF to Markdown' });
+  }
+});
+
+/**
+ * POST /api/pdf/transform-pages
+ * Apply reorder + per-page rotation + deletions/extraction in a single pass
+ */
+router.post('/transform-pages', upload.single('file'), handleMulterError, async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No PDF file uploaded' });
+    }
+
+    const pages = JSON.parse(req.body.pages || '[]');
+    if (!Array.isArray(pages) || pages.length === 0) {
+      return res.status(400).json({ error: 'At least one page specification is required' });
+    }
+
+    const pdfBytes = await PDFProcessor.transformPagesToBytes(req.file.buffer, pages);
+    const outputFilename = getOutputFilename(req.body.originalFilename, 'edited');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${outputFilename}"`);
+    res.send(Buffer.from(pdfBytes));
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
+ * POST /api/pdf/split-zip
+ * Split PDF and return all resulting files bundled in a single ZIP archive
+ */
+router.post('/split-zip', upload.single('file'), handleMulterError, async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No PDF file uploaded' });
+    }
+
+    const options = {
+      splitMode: req.body.splitMode || 'single',
+      pagesPerFile: req.body.pagesPerFile || '1',
+      pageRange: req.body.pageRange || undefined
+    };
+
+    const entries = await PDFProcessor.splitPDFToBuffers(req.file.buffer, options);
+    const zipBuffer = createZipBuffer(entries);
+    const safeBase = path
+      .basename(String(req.body.originalFilename || req.file.originalname || 'document'))
+      .replace(/\.pdf$/i, '')
+      .replace(/["\r\n\\/:*?<>|]/g, '_')
+      .trim() || 'document';
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeBase}-split.zip"`);
+    res.send(zipBuffer);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 

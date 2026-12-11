@@ -3,11 +3,16 @@ import axios from 'axios';
 import DragDropZone from './DragDropZone';
 import FilePreview from './FilePreview';
 import ProgressIndicator from './ProgressIndicator';
+import ErrorAlert from './ErrorAlert';
+import { extractApiError, downloadBlob, createProgressConfig } from '../utils/pdfApi';
+import { savePDF } from '../utils/pdfStorage';
 import './TabStyles.css';
 
 function AddPageNumbersTab({ initialFiles }) {
   const [file, setFile] = useState(null);
   const [processing, setProcessing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [error, setError] = useState(null);
   const [position, setPosition] = useState('bottom-right');
   const [format, setFormat] = useState('number');
   const [startNumber, setStartNumber] = useState(1);
@@ -43,9 +48,12 @@ function AddPageNumbersTab({ initialFiles }) {
     }
 
     setProcessing(true);
+    setError(null);
+    setProgress(0);
 
     const formData = new FormData();
     formData.append('pdf', file);
+    formData.append('originalFilename', file.name);
     formData.append('position', position);
     formData.append('format', format);
     formData.append('startNumber', startNumber);
@@ -57,33 +65,32 @@ function AddPageNumbersTab({ initialFiles }) {
       const response = await axios.post('/api/pdf/add-page-numbers', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
         responseType: 'blob',
+        ...createProgressConfig(setProgress),
       });
 
-      // Create download link
-      const url = window.URL.createObjectURL(new Blob([response.data]));
-      const link = document.createElement('a');
-      link.href = url;
-      const fileName = file.name.replace('.pdf', '_numbered.pdf');
-      link.setAttribute('download', fileName);
-      document.body.appendChild(link);
-      link.click();
-      link.parentNode.removeChild(link);
-      window.URL.revokeObjectURL(url);
+      setProgress(100);
+      const fileName = file.name.replace(/\.pdf$/i, '-numbered.pdf');
+      downloadBlob(response.data, fileName);
+
+      await savePDF(fileName, response.data, 'addpagenumbers');
 
       // Track in recent files
       if (window.addRecentFile) {
-        window.addRecentFile(fileName, 'Add Page Numbers', file.size);
+        window.addRecentFile(fileName, 'Add Page Numbers', response.data.size);
       }
 
-      window.showToast('Page numbers added successfully!', 'success');
-      
+      window.showToast?.('Page numbers added successfully!', 'success');
+
       // Reset form
       setFile(null);
-    } catch (error) {
-      console.error('Error adding page numbers:', error);
-      window.showToast(error.response?.data?.message || 'Failed to add page numbers', 'error');
+    } catch (err) {
+      console.error('Error adding page numbers:', err);
+      const errMsg = await extractApiError(err, 'Failed to add page numbers');
+      setError(errMsg);
+      window.showToast?.(errMsg, 'error');
     } finally {
       setProcessing(false);
+      setProgress(0);
     }
   };
 
@@ -92,7 +99,10 @@ function AddPageNumbersTab({ initialFiles }) {
       <h2>Add Page Numbers</h2>
       <p>Add page numbers to your PDF with custom positioning and formatting</p>
 
-      <DragDropZone onFilesSelected={handleFileSelect} maxFiles={1} />
+      <ProgressIndicator isLoading={processing} progress={progress} message="Adding page numbers..." />
+      <ErrorAlert error={error} onDismiss={() => setError(null)} />
+
+      <DragDropZone onFilesSelected={handleFileSelect} multiple={false} label="Drag & drop a PDF to add page numbers" />
       {file && <FilePreview files={[file]} onRemoveFile={() => setFile(null)} />}
       
       {file && (
@@ -176,8 +186,6 @@ function AddPageNumbersTab({ initialFiles }) {
           </div>
         </>
       )}
-
-      {processing && <ProgressIndicator fileName={file.name} />}
 
       {!processing && (
         <button

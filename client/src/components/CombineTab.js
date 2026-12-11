@@ -1,15 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
-import * as pdfjsLib from 'pdfjs-dist';
 import DragDropZone from './DragDropZone';
 import FilePreview from './FilePreview';
 import ProgressIndicator from './ProgressIndicator';
 import ErrorAlert from './ErrorAlert';
+import { pdfjsLib, renderPageToObjectUrl, revokeObjectUrls } from '../utils/pdfWorker';
+import { extractApiError, downloadBlob, createProgressConfig } from '../utils/pdfApi';
+import { savePDF } from '../utils/pdfStorage';
 import './TabStyles.css';
 import './CombineTab.css';
-
-// Configure PDF.js worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
 
 function CombineTab({ initialFiles }) {
   // Mode: 'batch' or 'selective'
@@ -34,6 +33,8 @@ function CombineTab({ initialFiles }) {
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState(null);
+  const urls1Ref = useRef([]);
+  const urls2Ref = useRef([]);
 
   // Handle initial files passed from global drag-drop
   useEffect(() => {
@@ -60,61 +61,85 @@ function CombineTab({ initialFiles }) {
 
   // Generate thumbnails when files change in selective mode
   useEffect(() => {
+    let cancelled = false;
+    revokeObjectUrls(urls1Ref.current);
+    urls1Ref.current = [];
     if (file1) {
-      generateThumbnails(file1, setThumbnails1, setLoadingThumbnails1, setSelectedPages1);
+      generateThumbnails(file1, setThumbnails1, setLoadingThumbnails1, setSelectedPages1, urls1Ref, () => cancelled);
     } else {
       setThumbnails1([]);
       setSelectedPages1([]);
     }
+    return () => {
+      cancelled = true;
+      revokeObjectUrls(urls1Ref.current);
+      urls1Ref.current = [];
+    };
   }, [file1]);
 
   useEffect(() => {
+    let cancelled = false;
+    revokeObjectUrls(urls2Ref.current);
+    urls2Ref.current = [];
     if (file2) {
-      generateThumbnails(file2, setThumbnails2, setLoadingThumbnails2, setSelectedPages2);
+      generateThumbnails(file2, setThumbnails2, setLoadingThumbnails2, setSelectedPages2, urls2Ref, () => cancelled);
     } else {
       setThumbnails2([]);
       setSelectedPages2([]);
     }
+    return () => {
+      cancelled = true;
+      revokeObjectUrls(urls2Ref.current);
+      urls2Ref.current = [];
+    };
   }, [file2]);
 
-  const generateThumbnails = async (file, setThumbnails, setLoadingState, setSelectedPages) => {
+  const generateThumbnails = async (file, setThumbnails, setLoadingState, setSelectedPages, urlsRef, isCancelled) => {
     setLoadingState(true);
+    let pdf = null;
     try {
       const arrayBuffer = await file.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      if (isCancelled()) return;
+      pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      if (isCancelled()) return;
       const pageCount = pdf.numPages;
-      
+
       const thumbs = [];
       for (let pageNum = 1; pageNum <= pageCount; pageNum++) {
+        if (isCancelled()) return;
         const page = await pdf.getPage(pageNum);
-        const viewport = page.getViewport({ scale: 0.25 });
-        
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-
-        await page.render({
-          canvasContext: context,
-          viewport: viewport
-        }).promise;
-
+        const { url, width, height } = await renderPageToObjectUrl(page, 0.25, 0.72);
+        if (isCancelled()) {
+          revokeObjectUrls([url]);
+          return;
+        }
+        urlsRef.current.push(url);
         thumbs.push({
           pageNumber: pageNum,
-          dataUrl: canvas.toDataURL(),
-          width: viewport.width,
-          height: viewport.height
+          dataUrl: url,
+          width,
+          height
         });
+        if (pageNum % 6 === 0 || pageNum === pageCount) {
+          setThumbnails([...thumbs]);
+        }
       }
 
-      setThumbnails(thumbs);
-      // Select all pages by default
-      setSelectedPages(thumbs.map(t => t.pageNumber));
+      if (!isCancelled()) {
+        setSelectedPages(thumbs.map(t => t.pageNumber));
+      }
     } catch (err) {
-      console.error('Error generating thumbnails:', err);
-      setError('Failed to generate page previews');
+      if (!isCancelled()) {
+        console.error('Error generating thumbnails:', err);
+        setError('Failed to generate page previews');
+      }
     } finally {
-      setLoadingState(false);
+      if (pdf) {
+        pdf.destroy();
+      }
+      if (!isCancelled()) {
+        setLoadingState(false);
+      }
     }
   };
 
@@ -208,17 +233,6 @@ function CombineTab({ initialFiles }) {
     }
   };
 
-  const downloadPDF = (blob, filename) => {
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
-  };
-
   // Batch combine
   const handleCombine = async () => {
     if (files.length < 2) {
@@ -235,29 +249,26 @@ function CombineTab({ initialFiles }) {
     formData.append('originalFilename', files[0].name);
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post('/api/pdf/combine', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob'
+        responseType: 'blob',
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
-      const baseName = files[0].name.replace('.pdf', '');
+      const baseName = files[0].name.replace(/\.pdf$/i, '');
       const filename = `${baseName}-combined.pdf`;
-      downloadPDF(response.data, filename);
-      
+      downloadBlob(response.data, filename);
+
+      await savePDF(filename, response.data, 'combine');
       if (window.addRecentFile) {
         window.addRecentFile(filename, 'combine', response.data.size);
       }
-      
+
       window.showToast?.('PDFs combined successfully!', 'success');
       setFiles([]);
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error combining PDFs';
+      const errMsg = await extractApiError(err, 'Error combining PDFs');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {
@@ -291,25 +302,22 @@ function CombineTab({ initialFiles }) {
     formData.append('originalFilename', file1.name);
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post('/api/pdf/combine', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob'
+        responseType: 'blob',
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
-      const baseName = file1.name.replace('.pdf', '');
+      const baseName = file1.name.replace(/\.pdf$/i, '');
       const filename = `${baseName}-merged.pdf`;
-      downloadPDF(response.data, filename);
-      
+      downloadBlob(response.data, filename);
+
+      await savePDF(filename, response.data, 'combine');
       if (window.addRecentFile) {
         window.addRecentFile(filename, 'combine', response.data.size);
       }
-      
+
       window.showToast?.('Selected pages merged successfully!', 'success');
       setFile1(null);
       setFile2(null);
@@ -318,7 +326,7 @@ function CombineTab({ initialFiles }) {
       setSelectedPages1([]);
       setSelectedPages2([]);
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error merging PDFs';
+      const errMsg = await extractApiError(err, 'Error merging PDFs');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {

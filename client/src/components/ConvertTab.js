@@ -4,6 +4,7 @@ import DragDropZone from './DragDropZone';
 import FilePreview from './FilePreview';
 import ProgressIndicator from './ProgressIndicator';
 import ErrorAlert from './ErrorAlert';
+import { extractApiError, createProgressConfig } from '../utils/pdfApi';
 import './TabStyles.css';
 import './ConvertTab.css';
 
@@ -64,15 +65,11 @@ function ConvertTab({ initialFiles }) {
     const endpoint = format === 'markdown' ? '/api/pdf/convert-markdown' : '/api/pdf/convert-text';
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post(endpoint, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+        headers: { 'Content-Type': 'multipart/form-data' },
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
 
       const content = format === 'markdown' ? response.data.markdown : response.data.text;
@@ -84,7 +81,7 @@ function ConvertTab({ initialFiles }) {
 
       window.showToast?.(`PDF converted to ${format === 'markdown' ? 'Markdown' : 'text'} successfully!`, 'success');
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error converting PDF';
+      const errMsg = await extractApiError(err, 'Error converting PDF');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {
@@ -132,10 +129,17 @@ function ConvertTab({ initialFiles }) {
     setShowHtmlPreview(false);
   };
 
-  // Simple markdown to HTML converter for preview
+  // Safe markdown to HTML converter for preview (escapes raw HTML first to prevent XSS)
   const markdownToHtml = (md) => {
     if (!md) return '';
-    return md
+    const escaped = md
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+    return escaped
       // Headers
       .replace(/^### (.+)$/gm, '<h3>$1</h3>')
       .replace(/^## (.+)$/gm, '<h2>$1</h2>')

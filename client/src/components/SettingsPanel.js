@@ -19,11 +19,12 @@ function SettingsPanel() {
     }
   }, []);
 
-  // Save settings to localStorage
+  // Save settings to localStorage and notify listeners
   const handleSettingChange = (key, value) => {
     const newSettings = { ...settings, [key]: value };
     setSettings(newSettings);
     localStorage.setItem('pdfProcessorSettings', JSON.stringify(newSettings));
+    window.dispatchEvent(new CustomEvent('pdfSettingsChanged', { detail: newSettings }));
     window.showToast?.(`Setting updated: ${key}`, 'success');
   };
 

@@ -2,29 +2,39 @@
  * PDF processing utilities using pdf-lib
  */
 
-const { PDFDocument, PDFPage, rgb, degrees } = require('pdf-lib');
+const { PDFDocument, StandardFonts, rgb, degrees } = require('pdf-lib');
 const fs = require('fs').promises;
-const { spawn } = require('child_process');
 
 // pdf-parse v2 exports PDFParse class
 const { PDFParse } = require('pdf-parse');
 
 class PDFProcessor {
   /**
+   * Read PDF bytes from either a Buffer/Uint8Array or a filesystem path
+   * @private
+   */
+  static async _readBytes(input) {
+    if (Buffer.isBuffer(input) || input instanceof Uint8Array) {
+      return input;
+    }
+    return fs.readFile(input);
+  }
+
+  /**
    * Combine multiple PDF files into one - returns bytes instead of writing to disk
    */
-  static async combinePDFsToBytes(inputPaths) {
+  static async combinePDFsToBytes(inputs) {
     try {
       const mergedPdf = await PDFDocument.create();
 
-      for (const inputPath of inputPaths) {
-        const pdfBytes = await fs.readFile(inputPath);
+      for (const input of inputs) {
+        const pdfBytes = await this._readBytes(input);
         const pdf = await PDFDocument.load(pdfBytes);
         const pages = await mergedPdf.copyPages(pdf, pdf.getPageIndices());
         pages.forEach(page => mergedPdf.addPage(page));
       }
 
-      const pdfBytes = await mergedPdf.save();
+      const pdfBytes = await mergedPdf.save({ useObjectStreams: true });
       return pdfBytes;
     } catch (error) {
       throw new Error(`Failed to combine PDFs: ${error.message}`);
@@ -33,18 +43,18 @@ class PDFProcessor {
 
   /**
    * Selectively combine pages from two PDFs - returns bytes
-   * @param {string} inputPath1 - Path to first PDF
-   * @param {string} inputPath2 - Path to second PDF
+   * @param {string|Buffer} input1 - Path or Buffer for first PDF
+   * @param {string|Buffer} input2 - Path or Buffer for second PDF
    * @param {number[]} pages1 - Page numbers to include from first PDF (1-based)
    * @param {number[]} pages2 - Page numbers to include from second PDF (1-based)
    */
-  static async selectiveCombinePDFs(inputPath1, inputPath2, pages1, pages2) {
+  static async selectiveCombinePDFs(input1, input2, pages1, pages2) {
     try {
       const mergedPdf = await PDFDocument.create();
 
       // Load first PDF and add selected pages
       if (pages1.length > 0) {
-        const pdfBytes1 = await fs.readFile(inputPath1);
+        const pdfBytes1 = await this._readBytes(input1);
         const pdf1 = await PDFDocument.load(pdfBytes1);
         // Convert 1-based page numbers to 0-based indices
         const indices1 = pages1.map(p => p - 1).filter(i => i >= 0 && i < pdf1.getPageCount());
@@ -56,7 +66,7 @@ class PDFProcessor {
 
       // Load second PDF and add selected pages
       if (pages2.length > 0) {
-        const pdfBytes2 = await fs.readFile(inputPath2);
+        const pdfBytes2 = await this._readBytes(input2);
         const pdf2 = await PDFDocument.load(pdfBytes2);
         // Convert 1-based page numbers to 0-based indices
         const indices2 = pages2.map(p => p - 1).filter(i => i >= 0 && i < pdf2.getPageCount());
@@ -70,7 +80,7 @@ class PDFProcessor {
         throw new Error('No valid pages selected for merging');
       }
 
-      const pdfBytes = await mergedPdf.save();
+      const pdfBytes = await mergedPdf.save({ useObjectStreams: true });
       return pdfBytes;
     } catch (error) {
       throw new Error(`Failed to selectively combine PDFs: ${error.message}`);
@@ -203,17 +213,19 @@ class PDFProcessor {
   /**
    * Get PDF metadata and page count
    */
-  static async getMetadata(inputPath) {
+  static async getMetadata(input) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
 
       const metadata = {
         pageCount: pdf.getPageCount(),
-        title: pdf.getTitle() || 'N/A',
-        author: pdf.getAuthor() || 'N/A',
-        subject: pdf.getSubject() || 'N/A',
-        creator: pdf.getCreator() || 'N/A'
+        title: pdf.getTitle() || '',
+        author: pdf.getAuthor() || '',
+        subject: pdf.getSubject() || '',
+        creator: pdf.getCreator() || '',
+        producer: pdf.getProducer() || '',
+        keywords: pdf.getKeywords() || ''
       };
 
       // Add page dimensions
@@ -231,11 +243,37 @@ class PDFProcessor {
   }
 
   /**
+   * Update PDF metadata and return modified bytes
+   */
+  static async updateMetadataToBytes(input, metadata = {}) {
+    try {
+      const pdfBytes = await this._readBytes(input);
+      const pdf = await PDFDocument.load(pdfBytes);
+
+      if (metadata.title !== undefined) pdf.setTitle(String(metadata.title));
+      if (metadata.author !== undefined) pdf.setAuthor(String(metadata.author));
+      if (metadata.subject !== undefined) pdf.setSubject(String(metadata.subject));
+      if (metadata.creator !== undefined) pdf.setCreator(String(metadata.creator));
+      if (metadata.producer !== undefined) pdf.setProducer(String(metadata.producer));
+      if (metadata.keywords !== undefined) {
+        const kwArray = Array.isArray(metadata.keywords)
+          ? metadata.keywords
+          : String(metadata.keywords).split(',').map(k => k.trim()).filter(Boolean);
+        pdf.setKeywords(kwArray);
+      }
+
+      return await pdf.save({ useObjectStreams: true });
+    } catch (error) {
+      throw new Error(`Failed to update metadata: ${error.message}`);
+    }
+  }
+
+  /**
    * Split PDF into separate files (one file per page)
    */
-  static async splitPDF(inputPath, outputDir, options = {}) {
+  static async splitPDF(input, outputDir, options = {}) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
       const files = [];
       const totalPages = pdf.getPageCount();
@@ -346,103 +384,137 @@ class PDFProcessor {
 
   // In-memory versions that return bytes instead of writing to disk
   
-  static async extractPagesToBytes(inputPath, pageIndices) {
+  static async extractPagesToBytes(input, pageIndices) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
       const newPdf = await PDFDocument.create();
+      const pageCount = pdf.getPageCount();
 
-      for (const pageIndex of pageIndices) {
-        if (pageIndex >= 0 && pageIndex < pdf.getPageCount()) {
-          const [page] = await newPdf.copyPages(pdf, [pageIndex]);
-          newPdf.addPage(page);
-        }
+      const validIndices = pageIndices.filter(idx => idx >= 0 && idx < pageCount);
+      if (validIndices.length === 0) {
+        throw new Error('No valid page indices specified');
       }
 
-      return await newPdf.save();
+      const copiedPages = await newPdf.copyPages(pdf, validIndices);
+      copiedPages.forEach(page => newPdf.addPage(page));
+
+      return await newPdf.save({ useObjectStreams: true });
     } catch (error) {
       throw new Error(`Failed to extract pages: ${error.message}`);
     }
   }
 
-  static async reorderPagesToBytes(inputPath, newOrder) {
+  static async reorderPagesToBytes(input, newOrder) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
       const newPdf = await PDFDocument.create();
+      const pageCount = pdf.getPageCount();
 
-      for (const pageIndex of newOrder) {
-        if (pageIndex >= 0 && pageIndex < pdf.getPageCount()) {
-          const [page] = await newPdf.copyPages(pdf, [pageIndex]);
-          newPdf.addPage(page);
-        }
+      const validIndices = newOrder.filter(idx => idx >= 0 && idx < pageCount);
+      if (validIndices.length === 0) {
+        throw new Error('No valid page indices specified');
       }
 
-      return await newPdf.save();
+      const copiedPages = await newPdf.copyPages(pdf, validIndices);
+      copiedPages.forEach(page => newPdf.addPage(page));
+
+      return await newPdf.save({ useObjectStreams: true });
     } catch (error) {
       throw new Error(`Failed to reorder pages: ${error.message}`);
     }
   }
 
-  static async rotatePagesTobytes(inputPath, pageIndices, angle) {
+  static async rotatePagesTobytes(input, pageIndices, angle) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
 
       for (const pageIndex of pageIndices) {
         if (pageIndex >= 0 && pageIndex < pdf.getPageCount()) {
           const page = pdf.getPage(pageIndex);
-          const currentRotation = page.getRotation().angle;
-          const newRotation = (currentRotation + angle) % 360;
+          const currentRotation = page.getRotation().angle || 0;
+          const newRotation = ((currentRotation + angle) % 360 + 360) % 360;
           page.setRotation(degrees(newRotation));
         }
       }
 
-      return await pdf.save();
+      return await pdf.save({ useObjectStreams: true });
     } catch (error) {
       throw new Error(`Failed to rotate pages: ${error.message}`);
     }
   }
 
-  static async addWatermarkToBytes(inputPath, watermarkText, options = {}) {
+  static async addWatermarkToBytes(input, watermarkText, options = {}) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
-      const fontSize = options.fontSize || 60;
-      const opacity = options.opacity || 0.3;
+      const font = await pdf.embedFont(StandardFonts.HelveticaBold);
+      const fontSize = Number.isFinite(options.fontSize) ? options.fontSize : 60;
+      const opacity = Number.isFinite(options.opacity) ? options.opacity : 0.3;
+      const angle = Number.isFinite(options.angle) ? options.angle : -45;
+      const textWidth = font.widthOfTextAtSize(watermarkText, fontSize);
+      const textHeight = font.heightAtSize(fontSize);
+      const radians = (angle * Math.PI) / 180;
 
       for (let i = 0; i < pdf.getPageCount(); i++) {
         const page = pdf.getPage(i);
+        const { width, height } = page.getSize();
+        // Center rotated text around the middle of the page
+        const cx = width / 2;
+        const cy = height / 2;
+        const x = cx - (textWidth / 2) * Math.cos(radians) + (textHeight / 2) * Math.sin(radians);
+        const y = cy - (textWidth / 2) * Math.sin(radians) - (textHeight / 2) * Math.cos(radians);
+
         page.drawText(watermarkText, {
-          x: 50,
-          y: page.getHeight() / 2,
+          x,
+          y,
+          font,
           size: fontSize,
-          opacity: opacity,
-          color: rgb(0.5, 0.5, 0.5)
+          opacity,
+          color: rgb(0.5, 0.5, 0.5),
+          rotate: degrees(angle)
         });
       }
 
-      return await pdf.save();
+      return await pdf.save({ useObjectStreams: true });
     } catch (error) {
       throw new Error(`Failed to add watermark: ${error.message}`);
     }
   }
 
-  static async compressPDFToBytes(inputPath) {
+  static async compressPDFToBytes(input, options = {}) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
-      const pdf = await PDFDocument.load(pdfBytes);
-      return await pdf.save();
+      const pdfBytes = await this._readBytes(input);
+      const pdf = await PDFDocument.load(pdfBytes, { updateMetadata: false });
+      const quality = options.quality || 'medium';
+
+      // Strip redundant metadata on medium/low settings to reduce file size
+      if (quality === 'low' || options.stripMetadata) {
+        pdf.setTitle('');
+        pdf.setAuthor('');
+        pdf.setSubject('');
+        pdf.setKeywords([]);
+        pdf.setCreator('');
+        pdf.setProducer('');
+      }
+
+      return await pdf.save({
+        useObjectStreams: true,
+        addDefaultPage: false,
+        objectsPerTick: 100
+      });
     } catch (error) {
       throw new Error(`Failed to compress PDF: ${error.message}`);
     }
   }
 
-  static async deletePagesTobytes(inputPath, pageIndices) {
+  static async deletePagesTobytes(input, pageIndices) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
-      const indicesToDelete = pageIndices.sort((a, b) => b - a);
+      const indicesToDelete = [...new Set(pageIndices)].sort((a, b) => b - a);
 
       for (const pageIndex of indicesToDelete) {
         if (pageIndex >= 0 && pageIndex < pdf.getPageCount()) {
@@ -450,7 +522,7 @@ class PDFProcessor {
         }
       }
 
-      return await pdf.save();
+      return await pdf.save({ useObjectStreams: true });
     } catch (error) {
       throw new Error(`Failed to delete pages: ${error.message}`);
     }
@@ -459,9 +531,9 @@ class PDFProcessor {
   /**
    * Generate thumbnail images for PDF pages
    */
-  static async generateThumbnails(inputPath, pageIndices = null, maxWidth = 200) {
+  static async generateThumbnails(input, pageIndices = null, maxWidth = 200) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
       const pageCount = pdf.getPageCount();
       const thumbnails = [];
@@ -498,9 +570,9 @@ class PDFProcessor {
   /**
    * Get basic PDF info including page count and dimensions
    */
-  static async getPDFInfo(inputPath) {
+  static async getPDFInfo(input) {
     try {
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdf = await PDFDocument.load(pdfBytes);
       const pageCount = pdf.getPageCount();
       const pages = [];
@@ -520,7 +592,7 @@ class PDFProcessor {
   /**
    * Add page numbers to PDF
    */
-  static async addPageNumbers(inputPath, options = {}) {
+  static async addPageNumbers(input, options = {}) {
     try {
       const {
         position = 'bottom-right',
@@ -531,8 +603,9 @@ class PDFProcessor {
         margin = 20
       } = options;
 
-      const pdfBytes = await fs.readFile(inputPath);
+      const pdfBytes = await this._readBytes(input);
       const pdfDoc = await PDFDocument.load(pdfBytes);
+      const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
       const pages = pdfDoc.getPages();
       const totalPages = pages.length;
 
@@ -584,9 +657,9 @@ class PDFProcessor {
             break;
         }
 
-        // Calculate position
+        // Calculate position using actual font metrics
         let x, y;
-        const textWidth = fontSize * pageNumberText.length * 0.5; // Approximate width
+        const textWidth = font.widthOfTextAtSize(pageNumberText, fontSize);
 
         switch (position) {
           case 'top-left':
@@ -620,12 +693,13 @@ class PDFProcessor {
         page.drawText(pageNumberText, {
           x,
           y,
+          font,
           size: fontSize,
           color: rgb(0, 0, 0),
         });
       }
 
-      const modifiedPdfBytes = await pdfDoc.save();
+      const modifiedPdfBytes = await pdfDoc.save({ useObjectStreams: true });
       return modifiedPdfBytes;
     } catch (error) {
       throw new Error(`Failed to add page numbers: ${error.message}`);
@@ -637,9 +711,9 @@ class PDFProcessor {
    * @param {string} inputPath - Path to PDF file
    * @returns {Object} - { text, pageCount, info }
    */
-  static async extractText(inputPath) {
+  static async extractText(input) {
     try {
-      const dataBuffer = await fs.readFile(inputPath);
+      const dataBuffer = await this._readBytes(input);
       // pdf-parse v2 uses PDFParse class
       const parser = new PDFParse({ data: dataBuffer });
       const result = await parser.getText();
@@ -665,9 +739,9 @@ class PDFProcessor {
    * @param {string} inputPath - Path to PDF file
    * @returns {Object} - { markdown, pageCount, info }
    */
-  static async convertToMarkdown(inputPath) {
+  static async convertToMarkdown(input) {
     try {
-      const dataBuffer = await fs.readFile(inputPath);
+      const dataBuffer = await this._readBytes(input);
       // pdf-parse v2 uses PDFParse class
       const parser = new PDFParse({ data: dataBuffer });
       const result = await parser.getText();

@@ -118,14 +118,22 @@ export const getPDF = async (fileName) => {
 };
 
 /**
- * Check if a file exists in storage
+ * Check if a file exists in storage without loading the full PDF blob
  * @param {string} fileName - Name of the file
  * @returns {Promise<boolean>} True if file exists
  */
 export const fileExists = async (fileName) => {
   try {
-    const blob = await getPDF(fileName);
-    return blob !== null;
+    const db = await openDB();
+    const transaction = db.transaction([STORE_NAME], 'readonly');
+    const store = transaction.objectStore(STORE_NAME);
+    const index = store.index('fileName');
+
+    return new Promise((resolve, reject) => {
+      const request = index.count(IDBKeyRange.only(fileName));
+      request.onsuccess = () => resolve(request.result > 0);
+      request.onerror = () => reject(request.error);
+    });
   } catch (error) {
     console.error('Failed to check file existence:', error);
     return false;

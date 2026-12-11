@@ -7,10 +7,11 @@ const srcDir = path.join(__dirname, '../client/build');
 const destDir = path.join(__dirname, '../api/public');
 
 if (fs.existsSync(srcDir)) {
-  // Ensure destination directory exists
-  if (!fs.existsSync(destDir)) {
-    fs.mkdirSync(destDir, { recursive: true });
+  // Clean destination directory first so stale hashed bundles do not accumulate
+  if (fs.existsSync(destDir)) {
+    fs.rmSync(destDir, { recursive: true, force: true });
   }
+  fs.mkdirSync(destDir, { recursive: true });
 
   // Recursive copy function
   function copyRecursive(src, dest) {

@@ -16,13 +16,12 @@ const RecentFiles = ({ onFileSelect }) => {
   }, []);
 
   useEffect(() => {
-    // Check which files are available in storage
+    // Check which files are available in storage (in parallel using fast key count)
     const checkAvailability = async () => {
-      const availability = {};
-      for (const file of recentFiles) {
-        availability[file.fileName] = await fileExists(file.fileName);
-      }
-      setAvailableFiles(availability);
+      const entries = await Promise.all(
+        recentFiles.map(async (file) => [file.fileName, await fileExists(file.fileName)])
+      );
+      setAvailableFiles(Object.fromEntries(entries));
     };
     
     if (recentFiles.length > 0) {

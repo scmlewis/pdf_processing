@@ -9,6 +9,7 @@ import ProgressIndicator from './ProgressIndicator';
 import ErrorAlert from './ErrorAlert';
 import { parsePageRange, validatePageRange, pagesToIndices } from '../utils/pageRangeParser';
 import { savePDF } from '../utils/pdfStorage';
+import { extractApiError, createProgressConfig } from '../utils/pdfApi';
 import './TabStyles.css';
 
 function DeleteTab({ initialFiles }) {
@@ -70,17 +71,6 @@ function DeleteTab({ initialFiles }) {
     }
   };
 
-  const downloadPDF = (blob, filename) => {
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
-  };
-
   const handleDelete = async () => {
     if (!file) {
       setError('Please select a PDF file');
@@ -106,20 +96,16 @@ function DeleteTab({ initialFiles }) {
     formData.append('originalFilename', file.name);
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post('/api/pdf/delete-pages', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob'
+        responseType: 'blob',
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
       
       // Store blob and show preview instead of downloading immediately
-      const baseName = file.name.replace('.pdf', '');
+      const baseName = file.name.replace(/\.pdf$/i, '');
       const filename = `${baseName}-deleted.pdf`;
       setPreviewBlob(response.data);
       setPreviewFilename(filename);
@@ -135,7 +121,7 @@ function DeleteTab({ initialFiles }) {
       
       window.showToast?.('Pages deleted successfully! Preview your PDF.', 'success');
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error deleting pages';
+      const errMsg = await extractApiError(err, 'Error deleting pages');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {

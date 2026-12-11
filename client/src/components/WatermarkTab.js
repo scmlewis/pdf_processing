@@ -4,6 +4,8 @@ import DragDropZone from './DragDropZone';
 import FilePreview from './FilePreview';
 import ProgressIndicator from './ProgressIndicator';
 import ErrorAlert from './ErrorAlert';
+import { extractApiError, downloadBlob, createProgressConfig } from '../utils/pdfApi';
+import { savePDF } from '../utils/pdfStorage';
 import './TabStyles.css';
 
 function WatermarkTab({ initialFiles }) {
@@ -38,17 +40,6 @@ function WatermarkTab({ initialFiles }) {
     }
   };
 
-  const downloadPDF = (blob, filename) => {
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
-  };
-
   const handleWatermark = async () => {
     if (!file) {
       setError('Please select a PDF file');
@@ -68,29 +59,25 @@ function WatermarkTab({ initialFiles }) {
     formData.append('originalFilename', file.name);
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post('/api/pdf/watermark', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob'
+        responseType: 'blob',
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
-      const baseName = file.name.replace('.pdf', '');
+      const baseName = file.name.replace(/\.pdf$/i, '');
       const filename = `${baseName}-watermarked.pdf`;
-      downloadPDF(response.data, filename);
-      
-      // Add to recent files
+      downloadBlob(response.data, filename);
+
+      await savePDF(filename, response.data, 'watermark');
       if (window.addRecentFile) {
         window.addRecentFile(filename, 'watermark', response.data.size);
       }
-      
+
       window.showToast?.('Watermark added successfully!', 'success');
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error adding watermark';
+      const errMsg = await extractApiError(err, 'Error adding watermark');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {

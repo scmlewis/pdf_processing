@@ -4,6 +4,9 @@ import DragDropZone from './DragDropZone';
 import FilePreview from './FilePreview';
 import ProgressIndicator from './ProgressIndicator';
 import ErrorAlert from './ErrorAlert';
+import { pdfjsLib } from '../utils/pdfWorker';
+import { extractApiError, downloadBlob, createProgressConfig } from '../utils/pdfApi';
+import { savePDF } from '../utils/pdfStorage';
 import './TabStyles.css';
 
 function SplitTab({ initialFiles }) {
@@ -42,32 +45,19 @@ function SplitTab({ initialFiles }) {
     }
   };
 
-  const detectPageCount = async (file) => {
+  const detectPageCount = async (selectedFile) => {
+    let pdf = null;
     try {
-      if (!window.pdfjsLib) {
-        const script = document.createElement('script');
-        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
-        script.onload = () => {
-          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-          processFile();
-        };
-        document.head.appendChild(script);
-      } else {
-        processFile();
-      }
-
-      const processFile = async () => {
-        try {
-          const arrayBuffer = await file.arrayBuffer();
-          const pdf = await window.pdfjsLib.getDocument(arrayBuffer).promise;
-          setPageInfo(pdf.numPages);
-          setPageRange(`1-${pdf.numPages}`);
-        } catch (err) {
-          console.log('Could not detect page count');
-        }
-      };
+      const arrayBuffer = await selectedFile.arrayBuffer();
+      pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      setPageInfo(pdf.numPages);
+      setPageRange(`1-${pdf.numPages}`);
     } catch (err) {
-      console.log('Error detecting page count');
+      console.log('Could not detect page count');
+    } finally {
+      if (pdf) {
+        pdf.destroy();
+      }
     }
   };
 
@@ -96,20 +86,16 @@ function SplitTab({ initialFiles }) {
     }
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post('/api/pdf/split', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+        headers: { 'Content-Type': 'multipart/form-data' },
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
       setResult(response.data);
       window.showToast?.('PDF split successfully!', 'success');
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error splitting PDF';
+      const errMsg = await extractApiError(err, 'Error splitting PDF');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {
@@ -121,17 +107,13 @@ function SplitTab({ initialFiles }) {
   const handleDownloadSplit = async (url, filename) => {
     try {
       const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error('Failed to download split file');
+      }
       const blob = await response.blob();
-      const downloadUrl = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = downloadUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(downloadUrl);
-      
-      // Add to recent files
+      downloadBlob(blob, filename);
+
+      await savePDF(filename, blob, 'split');
       if (window.addRecentFile) {
         window.addRecentFile(filename, 'split', blob.size);
       }

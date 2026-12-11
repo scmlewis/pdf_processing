@@ -4,11 +4,10 @@ import DragDropZone from './DragDropZone';
 import FilePreview from './FilePreview';
 import ProgressIndicator from './ProgressIndicator';
 import ErrorAlert from './ErrorAlert';
-import * as pdfjsLib from 'pdfjs-dist';
+import { pdfjsLib, renderPageToObjectUrl, revokeObjectUrls } from '../utils/pdfWorker';
+import { extractApiError, downloadBlob, createProgressConfig } from '../utils/pdfApi';
+import { savePDF } from '../utils/pdfStorage';
 import './TabStyles.css';
-
-// Configure PDF.js worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
 
 function ReorderTab({ initialFiles }) {
   const [file, setFile] = useState(null);
@@ -21,6 +20,14 @@ function ReorderTab({ initialFiles }) {
   const [manualOrder, setManualOrder] = useState('');
   const [useManual, setUseManual] = useState(false);
   const droppableRef = useRef(null);
+  const thumbUrlsRef = useRef([]);
+
+  useEffect(() => {
+    return () => {
+      revokeObjectUrls(thumbUrlsRef.current);
+      thumbUrlsRef.current = [];
+    };
+  }, []);
 
   // Handle initial files passed from global drag-drop
   useEffect(() => {
@@ -53,68 +60,41 @@ function ReorderTab({ initialFiles }) {
 
   const loadPDFInfo = async (pdfFile) => {
     setLoadingInfo(true);
+    revokeObjectUrls(thumbUrlsRef.current);
+    thumbUrlsRef.current = [];
+    let pdf = null;
     try {
       const arrayBuffer = await pdfFile.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-      
+      pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
       const pageList = [];
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
-        const viewport = page.getViewport({ scale: 0.3 });
-        
-        // Render page to canvas
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-        
-        await page.render({
-          canvasContext: context,
-          viewport: viewport
-        }).promise;
-        
+        const { url, width, height } = await renderPageToObjectUrl(page, 0.3, 0.72);
+        thumbUrlsRef.current.push(url);
+
         pageList.push({
           id: `page-${pageNum - 1}`,
           index: pageNum - 1,
           pageNumber: pageNum,
-          width: viewport.width,
-          height: viewport.height,
-          thumbnail: canvas.toDataURL()
+          width,
+          height,
+          thumbnail: url
         });
+
+        if (pageNum % 6 === 0 || pageNum === pdf.numPages) {
+          setPages([...pageList]);
+        }
       }
-      
-      setPages(pageList);
     } catch (err) {
       console.error('Failed to load PDF info:', err);
       setError('Failed to load PDF information');
     } finally {
+      if (pdf) {
+        pdf.destroy();
+      }
       setLoadingInfo(false);
     }
-  };
-
-  const onDragEnd = (result) => {
-    const { source, destination } = result;
-    
-    console.log('Drag ended:', { source, destination });
-    
-    // If dropped outside a valid droppable area, do nothing
-    if (!destination) {
-      return;
-    }
-    
-    // If dropped in the same position, do nothing
-    if (source.index === destination.index) {
-      return;
-    }
-
-    // Reorder the pages array
-    const newPages = Array.from(pages);
-    const draggedPage = newPages[source.index];
-    newPages.splice(source.index, 1);
-    newPages.splice(destination.index, 0, draggedPage);
-
-    console.log('New order:', newPages.map(p => p.pageNumber));
-    setPages(newPages);
   };
 
   const [draggedIndex, setDraggedIndex] = useState(null);
@@ -167,22 +147,6 @@ function ReorderTab({ initialFiles }) {
     setPages(items);
   };
 
-  const downloadPDF = (blob, filename) => {
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
-    
-    // Add to recent files
-    if (window.addRecentFile) {
-      window.addRecentFile(filename, 'reorder', blob.size);
-    }
-  };
-
   const handleReorder = async () => {
     if (!file) {
       setError('Please select a PDF file');
@@ -190,7 +154,7 @@ function ReorderTab({ initialFiles }) {
     }
 
     const orderArray = useManual
-      ? manualOrder.split(',').map(p => parseInt(p.trim()))
+      ? manualOrder.split(',').map(p => parseInt(p.trim(), 10))
       : pages.map(page => page.index);
 
     if (orderArray.some(isNaN)) {
@@ -208,22 +172,24 @@ function ReorderTab({ initialFiles }) {
     formData.append('originalFilename', file.name);
 
     try {
-      const progressInterval = setInterval(() => {
-        setProgress(prev => Math.min(prev + Math.random() * 30, 90));
-      }, 300);
-
       const response = await axios.post('/api/pdf/reorder', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob'
+        responseType: 'blob',
+        ...createProgressConfig(setProgress)
       });
 
-      clearInterval(progressInterval);
       setProgress(100);
-      const baseName = file.name.replace('.pdf', '');
-      downloadPDF(response.data, `${baseName}-reordered.pdf`);
+      const baseName = file.name.replace(/\.pdf$/i, '');
+      const filename = `${baseName}-reordered.pdf`;
+      downloadBlob(response.data, filename);
+
+      await savePDF(filename, response.data, 'reorder');
+      if (window.addRecentFile) {
+        window.addRecentFile(filename, 'reorder', response.data.size);
+      }
       window.showToast?.('Pages reordered successfully!', 'success');
     } catch (err) {
-      const errMsg = err.response?.data?.error || 'Error reordering pages';
+      const errMsg = await extractApiError(err, 'Error reordering pages');
       window.showToast?.(errMsg, 'error');
       setError(errMsg);
     } finally {

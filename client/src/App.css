@@ -1,239 +1,43 @@
-/* Theme Variables - Professional Productivity Tool */
-:root {
-  /* Primary - Emerald Green for productivity */
-  --primary-color: #10b981;
-  --primary-dark: #059669;
-  --primary-hover: #34d399;
-  --primary-light: rgba(16, 185, 129, 0.15);
-  
-  /* Danger */
-  --danger-color: #ef4444;
-  --danger-dark: #dc2626;
-  --danger-bg: #401e1e;
-  
-  /* Success */
-  --success-color: #10b981;
-  
-  /* Backgrounds - Dark theme (professional) */
-  --bg-primary: rgba(15, 23, 42, 0.7);
-  --bg-secondary: rgba(17, 24, 39, 0.7);
-  --bg-tertiary: rgba(31, 41, 55, 0.6);
-  --bg-hover: rgba(55, 65, 81, 0.5);
-  --bg-drag: rgba(16, 185, 129, 0.1);
-  
-  /* Text colors - High contrast */
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  
-  /* Borders */
-  --border-color: rgba(71, 85, 105, 0.3);
-  --border-hover: rgba(16, 185, 129, 0.5);
-  
-  /* Accents */
-  --accent-primary: #10b981;
-  --accent-secondary: #3b82f6;
-}
-
-[data-theme="dark"] {
-  --primary-color: #10b981;
-  --primary-dark: #059669;
-  --primary-hover: #34d399;
-  --primary-light: rgba(16, 185, 129, 0.15);
-  --danger-color: #ef4444;
-  --danger-dark: #dc2626;
-  --danger-bg: #401e1e;
-  --success-color: #10b981;
-  --bg-primary: rgba(15, 23, 42, 0.7);
-  --bg-secondary: rgba(17, 24, 39, 0.7);
-  --bg-tertiary: rgba(31, 41, 55, 0.6);
-  --bg-hover: rgba(55, 65, 81, 0.5);
-  --bg-drag: rgba(16, 185, 129, 0.1);
-  --text-primary: #f1f5f9;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --border-color: rgba(71, 85, 105, 0.3);
-  --accent-primary: #10b981;
-}
+/* App Shell Layout */
 
 .app {
   width: 100%;
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  padding: 0;
   background: transparent;
-  transition: background-color 0.3s ease;
+  color: var(--text-primary);
   position: relative;
 }
 
 .container {
-  background: transparent;
-  border-radius: 0;
-  box-shadow: none;
-  max-width: 1200px;
+  max-width: 1120px;
   width: 100%;
   margin: 0 auto;
-  max-height: calc(100vh - 60px);
-  overflow-y: auto;
-  overflow-x: hidden;
-  transition: background-color 0.3s ease;
   display: flex;
   flex-direction: column;
+  flex: 1;
 }
 
 .tool-container {
-  padding-top: 0;
+  padding: 0 24px 72px;
 }
 
 .tool-container .content {
-  padding-top: 2rem;
+  padding: 32px 0;
 }
 
-.header {
-  background: var(--bg-secondary);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-bottom: 1px solid var(--border-color);
-  color: var(--text-primary);
-  padding: 32px 20px;
-  text-align: center;
-  transition: all 0.3s ease;
-  flex-shrink: 0;
-  position: relative;
-}
-
-.header h1 {
-  font-size: 2.5em;
-  margin-bottom: 8px;
-  position: relative;
-  z-index: 1;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text-primary);
-}
-
-.header p {
-  font-size: 1em;
-  opacity: 0.9;
-  position: relative;
-  z-index: 1;
-  font-weight: 400;
-  color: var(--text-secondary);
-  letter-spacing: 0.01em;
-}
-
-.tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  padding: 15px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-color);
-  overflow-x: auto;
-  overflow-y: hidden;
-  transition: background-color 0.3s ease;
-  flex-shrink: 0;
-  scroll-behavior: smooth;
-}
-
-/* Mobile smooth scroll for tabs */
-@supports (scroll-behavior: smooth) {
-  .tabs {
-    scroll-behavior: smooth;
-  }
-}
-
-.tab-button {
-  padding: 10px 16px;
-  border: 2px solid var(--border-color);
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 0.9em;
-  font-weight: 500;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  white-space: nowrap;
-  animation: slideIn 0.3s ease;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-@keyframes slideIn {
-  from {
-    opacity: 0;
-    transform: translateY(-5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.tab-button:hover {
-  border-color: var(--primary-color);
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.tab-button.active {
-  background: var(--primary-color);
-  color: white;
-  border-color: var(--primary-color);
-  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
-  animation: tabActive 0.3s ease;
-}
-
-@keyframes tabActive {
-  0% {
-    transform: scale(0.95);
-  }
-  50% {
-    transform: scale(1.05);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-/* File count badge */
-.file-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 4px;
-  background: rgba(255, 255, 255, 0.3);
-  border-radius: 10px;
-  font-size: 0.75em;
-  font-weight: bold;
-  margin-left: 4px;
-}
-
-.tab-button.active .file-badge {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-/* Smooth content transitions */
 .content {
-  padding: 30px;
-  min-height: auto;
   color: var(--text-primary);
-  transition: all 0.4s ease;
   flex: 1;
-  overflow-y: auto;
-  animation: fadeInContent 0.4s ease;
+  animation: fadeInContent 0.22s ease-out;
 }
 
 @keyframes fadeInContent {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -241,69 +45,12 @@
   }
 }
 
-/* Responsive Design */
 @media (max-width: 768px) {
-  .header h1 {
-    font-size: 1.8em;
+  .tool-container {
+    padding: 0 16px 88px;
   }
 
-  .container {
-    margin: 0;
+  .tool-container .content {
+    padding: 20px 0;
   }
-
-  .content {
-    padding: 20px;
-  }
-
-  .tabs {
-    padding: 10px;
-    gap: 3px;
-    -webkit-overflow-scrolling: touch; /* Smooth scrolling on iOS */
-  }
-
-  .tab-button {
-    padding: 6px 12px;
-    font-size: 0.8em;
-  }
-
-  .file-badge {
-    min-width: 18px;
-    height: 18px;
-    font-size: 0.65em;
-  }
-}
-
-/* Scrollbar Styling */
-.container::-webkit-scrollbar {
-  width: 8px;
-}
-
-.container::-webkit-scrollbar-track {
-  background: var(--bg-secondary);
-}
-
-.container::-webkit-scrollbar-thumb {
-  background: var(--border-color);
-  border-radius: 4px;
-}
-
-.container::-webkit-scrollbar-thumb:hover {
-  background: var(--primary-color);
-}
-
-.content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.content::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.content::-webkit-scrollbar-thumb {
-  background: var(--border-color);
-  border-radius: 4px;
-}
-
-.content::-webkit-scrollbar-thumb:hover {
-  background: var(--primary-color);
 }

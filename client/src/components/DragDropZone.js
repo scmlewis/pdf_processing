@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import './DragDropZone.css';
+import { PDFIcon } from './Icons';
 import { validateFiles, formatFileSize, MAX_FILE_SIZE, MAX_FILE_COUNT } from '../utils/fileValidation';
 
 const DragDropZone = ({ onFilesSelected, accept = '.pdf', multiple = true, label = 'Drag & drop your PDFs here or click to browse' }) => {
@@ -96,9 +97,11 @@ const DragDropZone = ({ onFilesSelected, accept = '.pdf', multiple = true, label
         style={{ display: 'none' }}
       />
       <div className="drag-drop-content">
-        <div className="drag-drop-icon">📥</div>
+        <div className="drag-drop-icon" aria-hidden="true">
+          <PDFIcon />
+        </div>
         <p className="drag-drop-label">{label}</p>
-        <p className="drag-drop-hint">PDF files only • Max {formatFileSize(MAX_FILE_SIZE)} per file • Max {MAX_FILE_COUNT} files</p>
+        <p className="drag-drop-hint">PDF files only · Max {formatFileSize(MAX_FILE_SIZE)} per file · Max {MAX_FILE_COUNT} files</p>
       </div>
     </div>
   );

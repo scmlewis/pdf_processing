@@ -132,7 +132,7 @@ function SettingsPanel() {
                 <p className="info-text">
                   Built with React, Node.js, and Express
                 </p>
-                <a href="https://github.com/scmlewis/pdf_processing" target="_blank" rel="noopener noreferrer" className="github-link">
+                <a href="https://github.com/scmlewis/pdf_studio" target="_blank" rel="noopener noreferrer" className="github-link">
                   View on GitHub →
                 </a>
               </div>

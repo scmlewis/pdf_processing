@@ -127,7 +127,7 @@ function UserGuide() {
               <div className="guide-header-content">
                 <DocumentIcon className="guide-header-icon" />
                 <div>
-                  <h2>PDF Processor User Guide</h2>
+                  <h2>PDF Studio User Guide</h2>
                   <p className="guide-subtitle">Learn how to use each feature</p>
                 </div>
               </div>

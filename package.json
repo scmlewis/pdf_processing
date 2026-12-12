@@ -1,5 +1,5 @@
 {
-  "name": "pdf-processor-web",
+  "name": "pdf-studio",
   "version": "1.0.0",
   "description": "Web application for processing, combining, and manipulating PDF files",
   "main": "api/index.js",

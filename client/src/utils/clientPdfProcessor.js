@@ -1,5 +1,5 @@
 /**
- * 100% Client-Side PDF Processor
+ * 100% Client-Side PDF Studio Processor
  * Runs entirely in the browser using pdf-lib + pdfjs-dist.
  * Files never leave the user's device — zero server cold starts, zero upload latency.
  */

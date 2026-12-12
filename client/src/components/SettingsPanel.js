@@ -127,7 +127,7 @@ function SettingsPanel() {
               <div className="settings-group info-group">
                 <h3>About</h3>
                 <p className="info-text">
-                  PDF Processor - An open-source PDF manipulation tool
+                  PDF Studio - An open-source browser-local PDF workspace
                 </p>
                 <p className="info-text">
                   Built with React, Node.js, and Express

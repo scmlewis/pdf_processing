@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { extractApiError, downloadBlob, createProgressConfig, getAppSettings } from '../../utils/pdfApi';
+import { downloadBlob, getAppSettings } from '../../utils/pdfApi';
+import { getMetadata, updateMetadata, compressPDF } from '../../utils/clientPdfProcessor';
 import { formatFileSize } from '../../utils/fileValidation';
 import ProgressIndicator from '../ProgressIndicator';
 import ErrorAlert from '../ErrorAlert';
@@ -42,13 +42,8 @@ function OptimizeStudio({ onTriggerOpenFile }) {
 
     const fetchMeta = async () => {
       try {
-        const fd = new FormData();
-        fd.append('file', activeFile);
-        const res = await axios.post('/api/pdf/metadata', fd, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-        if (!cancelled && res.data?.metadata) {
-          const md = res.data.metadata;
+        const md = await getMetadata(activeFile);
+        if (!cancelled && md) {
           setMetaInfo(md);
           setFormValues({
             title: md.title || '',
@@ -75,37 +70,30 @@ function OptimizeStudio({ onTriggerOpenFile }) {
     setError(null);
     setProgress(0);
 
-    const formData = new FormData();
-    formData.append('file', activeFile);
-    formData.append('originalFilename', activeFile.name);
-    formData.append('quality', quality);
-    formData.append('stripMetadata', String(stripMetadata || quality === 'low'));
-
     try {
-      const response = await axios.post('/api/pdf/compress', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob',
-        ...createProgressConfig(setProgress)
-      });
+      const pdfBlob = await compressPDF(
+        activeFile,
+        { quality, stripMetadata: stripMetadata || quality === 'low' },
+        setProgress
+      );
 
-      setProgress(100);
       const base = activeFile.name.replace(/\.pdf$/i, '');
       const filename = `${base}-compressed.pdf`;
-      const saved = activeFile.size - response.data.size;
+      const saved = activeFile.size - pdfBlob.size;
       const pct = activeFile.size > 0 ? ((saved / activeFile.size) * 100).toFixed(1) : '0.0';
 
       setCompressStats({
         before: activeFile.size,
-        after: response.data.size,
+        after: pdfBlob.size,
         saved,
         pct
       });
 
-      if (shouldDownload) downloadBlob(response.data, filename);
-      await commitResultToWorkspace(response.data, filename, `Compressed (${quality})`, 'compress');
+      if (shouldDownload) downloadBlob(pdfBlob, filename);
+      await commitResultToWorkspace(pdfBlob, filename, `Compressed (${quality})`, 'compress');
       showToast('PDF optimized successfully', 'success');
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to compress PDF');
+      const msg = err?.message || 'Failed to compress PDF';
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -120,27 +108,16 @@ function OptimizeStudio({ onTriggerOpenFile }) {
     setError(null);
     setProgress(0);
 
-    const formData = new FormData();
-    formData.append('file', activeFile);
-    formData.append('originalFilename', activeFile.name);
-    Object.entries(formValues).forEach(([k, v]) => formData.append(k, v));
-
     try {
-      const response = await axios.post('/api/pdf/update-metadata', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob',
-        ...createProgressConfig(setProgress)
-      });
-
-      setProgress(100);
+      const pdfBlob = await updateMetadata(activeFile, formValues, setProgress);
       const base = activeFile.name.replace(/\.pdf$/i, '');
       const filename = `${base}-metadata.pdf`;
 
-      if (shouldDownload) downloadBlob(response.data, filename);
-      await commitResultToWorkspace(response.data, filename, 'Updated metadata', 'metadata');
+      if (shouldDownload) downloadBlob(pdfBlob, filename);
+      await commitResultToWorkspace(pdfBlob, filename, 'Updated metadata', 'metadata');
       showToast('Metadata saved to workspace', 'success');
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to update metadata');
+      const msg = err?.message || 'Failed to update metadata';
       setError(msg);
       showToast(msg, 'error');
     } finally {

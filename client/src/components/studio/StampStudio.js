@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { pdfjsLib, renderPageToObjectUrl, revokeObjectUrls } from '../../utils/pdfWorker';
-import { extractApiError, downloadBlob, createProgressConfig } from '../../utils/pdfApi';
+import { downloadBlob } from '../../utils/pdfApi';
+import { addWatermark, addPageNumbers } from '../../utils/clientPdfProcessor';
 import ProgressIndicator from '../ProgressIndicator';
 import ErrorAlert from '../ErrorAlert';
 
@@ -113,52 +113,46 @@ function StampStudio({ onTriggerOpenFile }) {
     setProgress(0);
 
     try {
-      const formData = new FormData();
-      let endpoint;
+      let pdfBlob;
       let suffix;
       let actionLabel;
 
       if (subMode === 'watermark') {
-        endpoint = '/api/pdf/watermark';
         suffix = 'watermarked';
         actionLabel = `Watermark "${wmText}"`;
-        formData.append('file', activeFile);
-        formData.append('text', wmText);
-        formData.append('fontSize', wmFontSize);
-        formData.append('opacity', wmOpacity);
-        formData.append('angle', wmAngle);
-        formData.append('originalFilename', activeFile.name);
+        pdfBlob = await addWatermark(
+          activeFile,
+          wmText,
+          { fontSize: wmFontSize, opacity: wmOpacity, angle: wmAngle },
+          setProgress
+        );
       } else {
-        endpoint = '/api/pdf/add-page-numbers';
         suffix = 'numbered';
         actionLabel = 'Added page numbers';
-        formData.append('pdf', activeFile);
-        formData.append('position', numPosition);
-        formData.append('format', numFormat);
-        formData.append('startNumber', numStart);
-        formData.append('pageRange', numRange);
-        formData.append('fontSize', numFontSize);
-        formData.append('margin', numMargin);
-        formData.append('originalFilename', activeFile.name);
+        pdfBlob = await addPageNumbers(
+          activeFile,
+          {
+            position: numPosition,
+            format: numFormat,
+            startNumber: numStart,
+            pageRange: numRange,
+            fontSize: numFontSize,
+            margin: numMargin
+          },
+          setProgress
+        );
       }
 
-      const response = await axios.post(endpoint, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob',
-        ...createProgressConfig(setProgress)
-      });
-
-      setProgress(100);
       const base = activeFile.name.replace(/\.pdf$/i, '');
       const filename = `${base}-${suffix}.pdf`;
 
       if (shouldDownload) {
-        downloadBlob(response.data, filename);
+        downloadBlob(pdfBlob, filename);
       }
-      await commitResultToWorkspace(response.data, filename, actionLabel, subMode);
+      await commitResultToWorkspace(pdfBlob, filename, actionLabel, subMode);
       showToast(`${actionLabel} applied`, 'success');
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to apply stamp');
+      const msg = err?.message || 'Failed to apply stamp';
       setError(msg);
       showToast(msg, 'error');
     } finally {

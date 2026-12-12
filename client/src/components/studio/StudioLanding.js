@@ -113,10 +113,10 @@ function StudioLanding() {
       <main className="landing-main">
         <section className="landing-hero">
           <div className="landing-copy">
-            <span className="landing-eyebrow">File-First PDF Studio</span>
+            <span className="landing-eyebrow">100% Local PDF Studio</span>
             <h1 className="landing-title">One workspace for every PDF edit.</h1>
             <p className="landing-subtitle">
-              Drop a document once to reorder, rotate, stamp, compress, split, or convert without re-uploading between steps.
+              Reorder, rotate, stamp, compress, split, or convert directly in your browser. Files never leave your device.
             </p>
             <div className="landing-cta-row">
               <button

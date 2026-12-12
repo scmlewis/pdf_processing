@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { extractApiError, downloadBlob, createProgressConfig } from '../../utils/pdfApi';
+import { downloadBlob } from '../../utils/pdfApi';
+import { extractText, convertToMarkdown } from '../../utils/clientPdfProcessor';
 import ProgressIndicator from '../ProgressIndicator';
 import ErrorAlert from '../ErrorAlert';
 
@@ -47,26 +47,17 @@ function ConvertStudio({ onTriggerOpenFile }) {
     setError(null);
     setProgress(0);
 
-    const formData = new FormData();
-    formData.append('file', activeFile);
-    formData.append('originalFilename', activeFile.name);
-    const endpoint = format === 'markdown' ? '/api/pdf/convert-markdown' : '/api/pdf/convert-text';
-
     try {
-      const response = await axios.post(endpoint, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        ...createProgressConfig(setProgress)
-      });
-
-      setProgress(100);
-      const content = format === 'markdown' ? response.data.markdown : response.data.text;
-      setResult({
-        content,
-        pageCount: response.data.pageCount
-      });
+      if (format === 'markdown') {
+        const res = await convertToMarkdown(activeFile, setProgress);
+        setResult({ content: res.markdown, pageCount: res.pageCount });
+      } else {
+        const res = await extractText(activeFile, setProgress);
+        setResult({ content: res.text, pageCount: res.pageCount });
+      }
       showToast(`Converted to ${format === 'markdown' ? 'Markdown' : 'Plain Text'}`, 'success');
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to convert PDF');
+      const msg = err?.message || 'Failed to convert PDF';
       setError(msg);
       showToast(msg, 'error');
     } finally {

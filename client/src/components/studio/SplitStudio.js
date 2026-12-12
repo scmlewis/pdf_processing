@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import axios from 'axios';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { pdfjsLib } from '../../utils/pdfWorker';
-import { extractApiError, downloadBlob, createProgressConfig } from '../../utils/pdfApi';
+import { downloadBlob } from '../../utils/pdfApi';
+import { splitPDFToFiles, splitPDFToZip } from '../../utils/clientPdfProcessor';
+import { formatFileSize } from '../../utils/fileValidation';
 import ProgressIndicator from '../ProgressIndicator';
 import ErrorAlert from '../ErrorAlert';
 
@@ -44,16 +45,11 @@ function SplitStudio({ onTriggerOpenFile }) {
     return () => { cancelled = true; };
   }, [activeFile]);
 
-  const buildFormData = () => {
-    const formData = new FormData();
-    formData.append('file', activeFile);
-    formData.append('originalFilename', activeFile.name);
-    formData.append('splitMode', splitMode);
-    if (splitMode === 'single') formData.append('pagesPerFile', '1');
-    else if (splitMode === 'multi') formData.append('pagesPerFile', pagesPerFile);
-    else formData.append('pageRange', pageRange);
-    return formData;
-  };
+  const getSplitOptions = () => ({
+    splitMode,
+    pagesPerFile: splitMode === 'single' ? '1' : pagesPerFile,
+    pageRange: splitMode === 'range' ? pageRange : undefined
+  });
 
   const handleDownloadZip = async () => {
     if (!activeFile) return;
@@ -62,18 +58,12 @@ function SplitStudio({ onTriggerOpenFile }) {
     setProgress(0);
 
     try {
-      const response = await axios.post('/api/pdf/split-zip', buildFormData(), {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob',
-        ...createProgressConfig(setProgress)
-      });
-
-      setProgress(100);
+      const { zipBlob, count } = await splitPDFToZip(activeFile, getSplitOptions(), setProgress);
       const base = activeFile.name.replace(/\.pdf$/i, '');
-      downloadBlob(response.data, `${base}-split.zip`);
-      showToast('Split ZIP downloaded!', 'success');
+      downloadBlob(zipBlob, `${base}-split.zip`);
+      showToast(`Downloaded ZIP with ${count} PDF${count === 1 ? '' : 's'}!`, 'success');
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to create ZIP archive');
+      const msg = err?.message || 'Failed to create ZIP archive';
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -89,15 +79,11 @@ function SplitStudio({ onTriggerOpenFile }) {
     setProgress(0);
 
     try {
-      const response = await axios.post('/api/pdf/split', buildFormData(), {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        ...createProgressConfig(setProgress)
-      });
-      setProgress(100);
-      setSplitResult(response.data);
-      showToast(`Split into ${response.data.files.length} file(s)`, 'success');
+      const files = await splitPDFToFiles(activeFile, getSplitOptions(), setProgress);
+      setSplitResult({ files });
+      showToast(`Split into ${files.length} file(s)`, 'success');
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to split PDF');
+      const msg = err?.message || 'Failed to split PDF';
       setError(msg);
       showToast(msg, 'error');
     } finally {
@@ -153,21 +139,21 @@ function SplitStudio({ onTriggerOpenFile }) {
 
         {splitResult ? (
           <div className="merge-file-list">
-            {splitResult.files.map((name, idx) => (
-              <div key={name + idx} className="merge-file-row" style={{ cursor: 'default' }}>
+            {splitResult.files.map((item, idx) => (
+              <div key={item.name + idx} className="merge-file-row" style={{ cursor: 'default' }}>
                 <span className="merge-file-index">{idx + 1}</span>
                 <div className="merge-file-info">
-                  <strong>{name}</strong>
-                  <span>Ready to download</span>
+                  <strong>{item.name}</strong>
+                  <span>{formatFileSize(item.size)}</span>
                 </div>
-                <a
-                  href={splitResult.downloadUrls[idx]}
-                  download={name}
+                <button
+                  type="button"
+                  onClick={() => downloadBlob(item.blob, item.name)}
                   className="studio-btn-secondary"
-                  style={{ padding: '6px 12px', fontSize: '0.8rem', textDecoration: 'none' }}
+                  style={{ padding: '6px 12px', fontSize: '0.8rem' }}
                 >
                   Download
-                </a>
+                </button>
               </div>
             ))}
           </div>

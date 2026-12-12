@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import axios from 'axios';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { pdfjsLib, renderPageToObjectUrl, revokeObjectUrls } from '../../utils/pdfWorker';
-import { extractApiError, downloadBlob, createProgressConfig } from '../../utils/pdfApi';
+import { downloadBlob } from '../../utils/pdfApi';
+import { transformPages } from '../../utils/clientPdfProcessor';
 import ProgressIndicator from '../ProgressIndicator';
 import ErrorAlert from '../ErrorAlert';
 
@@ -191,27 +191,16 @@ function PagesStudio({ onTriggerOpenFile }) {
     setError(null);
     setProgress(0);
 
-    const formData = new FormData();
-    formData.append('file', activeFile);
-    formData.append('pages', JSON.stringify(specs));
-    formData.append('originalFilename', activeFile.name);
-
     try {
-      const response = await axios.post('/api/pdf/transform-pages', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob',
-        ...createProgressConfig(setProgress)
-      });
-
-      setProgress(100);
+      const pdfBlob = await transformPages(activeFile, specs, setProgress);
       const base = activeFile.name.replace(/\.pdf$/i, '');
       const filename = `${base}-${suffix}.pdf`;
 
       if (shouldDownload) {
-        downloadBlob(response.data, filename);
+        downloadBlob(pdfBlob, filename);
       }
       if (commitToStudio) {
-        await commitResultToWorkspace(response.data, filename, label, 'pages');
+        await commitResultToWorkspace(pdfBlob, filename, label, 'pages');
       }
 
       showToast(
@@ -219,7 +208,7 @@ function PagesStudio({ onTriggerOpenFile }) {
         'success'
       );
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to process pages');
+      const msg = err?.message || 'Failed to process pages';
       setError(msg);
       showToast(msg, 'error');
     } finally {

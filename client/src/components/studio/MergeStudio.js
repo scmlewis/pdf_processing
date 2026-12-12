@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import axios from 'axios';
 import { useWorkspace } from '../../context/WorkspaceContext';
-import { extractApiError, downloadBlob, createProgressConfig } from '../../utils/pdfApi';
+import { downloadBlob } from '../../utils/pdfApi';
+import { combinePDFs } from '../../utils/clientPdfProcessor';
 import { formatFileSize } from '../../utils/fileValidation';
 import ProgressIndicator from '../ProgressIndicator';
 import ErrorAlert from '../ErrorAlert';
@@ -73,31 +73,21 @@ function MergeStudio() {
     setError(null);
     setProgress(0);
 
-    const formData = new FormData();
-    files.forEach(f => formData.append('files', f));
-    formData.append('originalFilename', files[0].name);
-
     try {
-      const response = await axios.post('/api/pdf/combine', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        responseType: 'blob',
-        ...createProgressConfig(setProgress)
-      });
-
-      setProgress(100);
+      const pdfBlob = await combinePDFs(files, setProgress);
       const base = files[0].name.replace(/\.pdf$/i, '');
       const filename = `${base}-combined.pdf`;
 
       if (shouldDownload) {
-        downloadBlob(response.data, filename);
+        downloadBlob(pdfBlob, filename);
       }
-      await commitResultToWorkspace(response.data, filename, `Merged ${files.length} PDFs`, 'combine');
+      await commitResultToWorkspace(pdfBlob, filename, `Merged ${files.length} PDFs`, 'combine');
       showToast(`Merged ${files.length} PDFs successfully`, 'success');
       if (openInPages) {
         setActiveMode('pages');
       }
     } catch (err) {
-      const msg = await extractApiError(err, 'Failed to merge PDFs');
+      const msg = err?.message || 'Failed to merge PDFs';
       setError(msg);
       showToast(msg, 'error');
     } finally {

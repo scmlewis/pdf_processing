@@ -1,253 +1,54 @@
-# PDF Processor Web Application
+# PDF Studio
 
-A full-stack web application for processing, combining, and manipulating PDF files. Built with React (frontend) and Node.js/Express (backend).
+A fast, privacy-first **PDF Studio** web application that runs **100% locally in your browser** — files never leave your device, with zero server cold starts.
+
+**Live App:** https://pdf-processing-liart.vercel.app
 
 ## Features
 
-### Core Operations
-- ✅ **Combine PDFs** - Merge multiple PDF files into a single document
-- ✅ **Extract Pages** - Extract specific pages from a PDF (supports page ranges)
-- ✅ **Reorder Pages** - Rearrange pages via drag-and-drop interface
-- ✅ **Rotate Pages** - Rotate specific pages (90°, 180°, 270°) with page range support
-- ✅ **Add Watermark** - Add text watermarks with customizable options
-- ✅ **Compress PDF** - Reduce PDF file size
-- ✅ **View Metadata** - Display PDF information and page dimensions
-- ✅ **Split PDF** - Split PDF into individual page files
-- ✅ **Delete Pages** - Remove specific pages from a PDF (supports page ranges)
-- ✅ **Add Page Numbers** - Add customizable page numbers (6 positions, 3 formats, custom ranges)
+### Unified 3-Pane Studio Workspace
+- **Persistent Document & History Stack** — Drop a PDF once and switch between tools without re-uploading. Includes **Undo / Redo** (`Ctrl+Z` / `Ctrl+Y`), version history switcher, and **Apply & Continue Editing** chaining.
+- **Command Palette** — Press `Ctrl+K` (`⌘K` on macOS) to jump to any tool or action.
+- **Light & Dark Themes** — Instant theme toggle in the top bar.
 
-### Enhanced Features
-- 📄 **Page Thumbnails** - Visual preview of all pages in grid layout
-- 📊 **Progress Indicators** - Real-time progress bars with ETA for all operations
-- 📁 **Recent Files** - Track recently processed files with quick access
-- ✅ **File Validation** - Pre-upload validation (50MB limit, PDF-only, 50 files max)
-- 🔢 **Page Range Parser** - Support for complex ranges like "1-5,7,10-15"
-- 🎨 **Modern UI** - Dark/light theme support with responsive design
+### Studio Modes
+- **Pages** (`1`) — Unified visual thumbnail stage to drag-reorder, rotate individual pages, delete/restore pages, `Shift+Click` range select, and extract selected pages in one pass.
+- **Merge** (`2`) — Drag-to-reorder queue to combine multiple PDFs and open directly in Pages or download.
+- **Split** (`3`) — Split by single page, fixed chunks, or custom ranges with one-click **Download All as ZIP** or individual file downloads.
+- **Stamp** (`4`) — Add rotated, centered text watermarks and page numbers with a **real-time live overlay preview** over Page 1.
+- **Optimize** (`5`) — Compress object streams with before/after size savings and view/edit/strip PDF metadata (title, author, subject, keywords, creator, producer).
+- **Convert** (`6`) — Extract clean plain text or structured Markdown with a safe rendered HTML preview, copy-to-clipboard, and `.md`/`.txt` download.
 
-## Project Structure
+## Tech Stack
+- **React 18** (Create React App, lazy-loaded Studio modules)
+- **pdf-lib** — In-browser PDF manipulation (merge, split, transform, watermark, page numbers, optimize, metadata)
+- **pdfjs-dist** — In-browser PDF thumbnail rendering, live previews, and text extraction
+- **Vercel** — Static edge hosting (zero cold starts, auto-deploy from `main`)
 
-```
-pdf_processing/
-├── server/
-│   ├── index.js                 # Express server entry point
-│   ├── pdfProcessor.js          # PDF processing logic
-│   ├── routes/
-│   │   └── pdf.js              # API routes for PDF operations
-│   └── uploads/                # Temporary file storage
-├── client/
-│   ├── public/
-│   │   └── index.html
-│   ├── src/
-│   │   ├── index.js
-│   │   ├── App.js              # Main React component
-│   │   ├── App.css
-│   │   ├── index.css
-│   │   └── components/
-│   │       ├── CommonComponents.js
-│   │       ├── CombineTab.js
-│   │       ├── ExtractTab.js
-│   │       ├── ReorderTab.js
-│   │       ├── RotateTab.js
-│   │       ├── WatermarkTab.js
-│   │       ├── CompressTab.js
-│   │       ├── MetadataTab.js
-│   │       ├── SplitTab.js
-│   │       ├── DeleteTab.js
-│   │       └── TabStyles.css
-│   └── package.json
-├── package.json
-└── README.md
-```
+## Local Development
 
-## Technology Stack
-
-### Backend
-- **Node.js** - JavaScript runtime
-- **Express.js** - Web framework
-- **pdf-lib** - PDF manipulation library
-- **multer** - File upload middleware
-- **CORS** - Cross-Origin Resource Sharing
-
-### Frontend
-- **React 18** - UI library
-- **Axios** - HTTP client
-- **react-beautiful-dnd** - Drag-and-drop page reordering
-- **CSS3** - Modern styling with CSS variables
-
-### Deployment
-- **Render.com** - Cloud hosting with auto-deploy from GitHub
-- **Live URL:** https://pdf-processor-uugw.onrender.com
-
-## Installation
-
-### Prerequisites
-- Node.js (v14 or higher)
-- npm (v6 or higher)
-
-### Setup
-
-1. **Install server dependencies:**
-   ```bash
-   npm install
-   ```
-
-2. **Install client dependencies:**
-   ```bash
-   cd client && npm install && cd ..
-   ```
-
-## Running the Application
-
-### Development Mode
-
-**Terminal 1 - Start the backend server:**
 ```bash
+cd client
+npm install
 npm start
 ```
-Server runs on `http://localhost:5000`
 
-**Terminal 2 - Start the React development server:**
+The app runs at `http://localhost:3000`.
+
+### Production Build
+
 ```bash
-npm run client
-```
-Client runs on `http://localhost:3000`
-
-### Production Mode
-
-1. **Build the React app:**
-   ```bash
-   cd client && npm run build && cd ..
-   ```
-
-2. **Start the server:**
-   ```bash
-   npm start
-   ```
-   The app will be available at `http://localhost:5000`
-
-## API Endpoints
-
-### POST /api/pdf/combine
-Combine multiple PDFs into one
-- **Files:** Multiple PDF files
-- **Response:** Download URL for combined PDF
-
-### POST /api/pdf/extract
-Extract specific pages from a PDF
-- **File:** PDF file
-- **pageIndices:** Array of page indices (0-based)
-- **Response:** Download URL for extracted PDF
-
-### POST /api/pdf/reorder
-Reorder pages in a PDF
-- **File:** PDF file
-- **newOrder:** Array with new page order
-- **Response:** Download URL for reordered PDF
-
-### POST /api/pdf/rotate
-Rotate specific pages
-- **File:** PDF file
-- **pageIndices:** Array of page indices to rotate
-- **angle:** Rotation angle (90, 180, 270)
-- **Response:** Download URL for rotated PDF
-
-### POST /api/pdf/watermark
-Add watermark to PDF
-- **File:** PDF file
-- **text:** Watermark text
-- **fontSize:** Font size (20-100)
-- **opacity:** Opacity (0-1)
-- **angle:** Rotation angle
-- **Response:** Download URL for watermarked PDF
-
-### POST /api/pdf/compress
-Compress a PDF file
-- **File:** PDF file
-- **Response:** Download URL for compressed PDF
-
-### POST /api/pdf/metadata
-Get PDF metadata and information
-- **File:** PDF file
-- **Response:** Metadata object with page count, dimensions, etc.
-
-### POST /api/pdf/split
-Split PDF into individual page files
-- **File:** PDF file
-- **Response:** List of download URLs for individual pages
-
-### POST /api/pdf/delete-pages
-Delete specific pages from a PDF
-- **POST /api/pdf/add-page-numbers
-Add page numbers to a PDF
-- **File:** PDF file
-- **position:** Position (top-left, top-center, top-right, bottom-left, bottom-center, bottom-right)
-- **format:** Format (numeric, roman, alphabetic)
-- **fontSize:** Font size (8-72)
-- **pageRange:** Optional page range (e.g., "1-5,10")
-- **Response:** Download URL for numbered PDF
-
-### File:** PDF file
-- **pageIndices:** Array of page indices to delete
-- **Response:** Download URL for modified PDF
-
-### GET /api/pdf/download/:filename
-Download a processed PDF file
-
-## Configuration
-
-Create a `.env` file in the root directory:
-```env
-PORT=5000
-NODE_ENV=development
+cd client
+npm run build
 ```
 
-## Troubleshooting
-
-### Port already in use
-ChaRecent Updates
-
-### Version 2.0 (December 2025)
-- ✅ Added **Page Numbers** feature with customizable positioning and formatting
-- ✅ Added **Protect PDF** feature with AES-256 encryption
-- ✅ Implemented drag-and-drop page reordering
-- ✅ Added visual page thumbnails for all operations
-- ✅ Enhanced progress indicators with ETA
-- ✅ Added recent files tracking
-- ✅ Implemented page range parser (e.g., "1-5,8,10-15")
-- ✅ Added pre-upload file validation
-- ✅ Migrated from Vercel to Render.com for better reliability
-
-## Future Enhancements
-
-- 📸 PDF to JPG conversion
-- 🔓 Unlock/decrypt protected PDFs
-- ✂️ Crop pages functionality
-- 🖼️ JPG to PDF conversion
-- 📝 OCR capabilities
-- 📎 Digital signatures
-- 🗂️ Batch processing improvements
-### Large file uploads
-Modify multer settings in `server/routes/pdf.js` if needed for larger files
-
-## Performance Tips
-
-- Use PDF compression for large files
-- Avoid processing very large PDFs (>100MB) in watermarking operations
-- Clear the `server/uploads` directory periodically to free up space
-
-## Future Enhancements
-
-- PDF image extraction
-- OCR capabilities
-- PDF annotation tools
-- Batch processing improvements
-- AWS S3 integration for file storage
-- Docker containerization
+## Deployment (Vercel)
+- **Root Directory:** `client`
+- **Framework Preset:** Create React App
+- **Build Command:** `npm run build`
+- **Output Directory:** `build`
+- **Live URL:** https://pdf-processing-liart.vercel.app
 
 ## License
 
 MIT License
-
-## Support
-
-For issues or questions, please create an issue in the repository.
